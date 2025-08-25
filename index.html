@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D OBJ File Viewer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .header {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        .header h1 {
+            color: white;
+            font-size: 2rem;
+            margin-bottom: 10px;
+            font-weight: 300;
+        }
+        
+        .file-input-container {
+            margin-top: 15px;
+        }
+        
+        .file-input-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+        
+        .file-input {
+            position: absolute;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+            z-index: 2;
+        }
+        
+        .file-input-button {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 12px 24px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 1rem;
+            font-weight: 500;
+            display: inline-block;
+            position: relative;
+            z-index: 1;
+        }
+        
+        .file-input-wrapper:hover .file-input-button {
+            background: rgba(255, 255, 255, 0.3);
+            border-color: rgba(255, 255, 255, 0.5);
+            transform: translateY(-2px);
+        }
+        
+        .viewer-container {
+            flex: 1;
+            position: relative;
+            margin: 20px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+        }
+        
+        #viewer {
+            width: 100%;
+            height: 100%;
+            min-height: 500px;
+            background: linear-gradient(45deg, #2c3e50, #34495e);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .placeholder {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 1.2rem;
+        }
+        
+        .placeholder-icon {
+            font-size: 4rem;
+            margin-bottom: 20px;
+            opacity: 0.5;
+        }
+        
+        .controls-info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            line-height: 1.4;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        
+        .viewer-container:hover .controls-info {
+            opacity: 1;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 1.2rem;
+            z-index: 10;
+        }
+        
+        .error-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(231, 76, 60, 0.9);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 10;
+        }
+        
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.5rem;
+            }
+            
+            .viewer-container {
+                margin: 10px;
+            }
+            
+            .controls-info {
+                position: relative;
+                opacity: 1;
+                margin-bottom: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎯 3D OBJ Viewer</h1>
+        <p style="color: rgba(255, 255, 255, 0.8); margin-bottom: 10px;">Load and interact with your 3D models</p>
+        <div class="file-input-container">
+            <div class="file-input-wrapper">
+                <input type="file" id="fileInput" class="file-input" accept=".obj">
+                <div class="file-input-button">Choose OBJ File</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="viewer-container">
+        <div class="controls-info">
+            <strong>Controls:</strong><br>
+            🖱️ Left click + drag: Rotate<br>
+            🔄 Right click + drag: Pan<br>
+            📏 Scroll: Zoom in/out
+        </div>
+        
+        <div id="viewer">
+            <div class="placeholder">
+                <div class="placeholder-icon">📦</div>
+                <div>Select an OBJ file to view your 3D model</div>
+                <div style="font-size: 0.9rem; margin-top: 10px; opacity: 0.7;">
+                    Drag to rotate • Scroll to zoom • Right-click to pan
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, controls;
+        let currentModel = null;
+        
+        function initViewer() {
+            const viewerElement = document.getElementById('viewer');
+            
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x2c3e50);
+            
+            // Camera setup
+            camera = new THREE.PerspectiveCamera(75, viewerElement.clientWidth / viewerElement.clientHeight, 0.1, 1000);
+            camera.position.set(5, 5, 5);
+            
+            // Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(viewerElement.clientWidth, viewerElement.clientHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            
+            // Clear placeholder and add renderer
+            viewerElement.innerHTML = '';
+            viewerElement.appendChild(renderer.domElement);
+            
+            // Controls setup
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.screenSpacePanning = false;
+            controls.minDistance = 1;
+            controls.maxDistance = 100;
+            
+            // Lighting setup
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 10, 5);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+            
+            const pointLight = new THREE.PointLight(0xffffff, 0.5);
+            pointLight.position.set(-10, -10, -5);
+            scene.add(pointLight);
+            
+            // Handle window resize
+            window.addEventListener('resize', onWindowResize);
+            
+            // Start render loop
+            animate();
+        }
+        
+        function onWindowResize() {
+            const viewerElement = document.getElementById('viewer');
+            camera.aspect = viewerElement.clientWidth / viewerElement.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(viewerElement.clientWidth, viewerElement.clientHeight);
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        
+        function loadOBJFile(file) {
+            const viewerElement = document.getElementById('viewer');
+            
+            // Show loading message
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'loading';
+            loadingDiv.textContent = 'Loading 3D model...';
+            viewerElement.appendChild(loadingDiv);
+            
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                try {
+                    const loader = new THREE.OBJLoader();
+                    const object = loader.parse(event.target.result);
+                    
+                    // Remove previous model
+                    if (currentModel) {
+                        scene.remove(currentModel);
+                    }
+                    
+                    // Process the loaded object
+                    object.traverse(function(child) {
+                        if (child instanceof THREE.Mesh) {
+                            // Apply a nice material
+                            child.material = new THREE.MeshPhongMaterial({
+                                color: 0x8e44ad,
+                                shininess: 100,
+                                specular: 0x222222
+                            });
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                        }
+                    });
+                    
+                    // Center and scale the object
+                    const box = new THREE.Box3().setFromObject(object);
+                    const center = box.getCenter(new THREE.Vector3());
+                    const size = box.getSize(new THREE.Vector3());
+                    
+                    // Center the object
+                    object.position.sub(center);
+                    
+                    // Scale to fit in view
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const scale = 3 / maxDim;
+                    object.scale.setScalar(scale);
+                    
+                    // Add to scene
+                    scene.add(object);
+                    currentModel = object;
+                    
+                    // Reset camera position
+                    camera.position.set(5, 5, 5);
+                    controls.reset();
+                    
+                    // Remove loading message
+                    loadingDiv.remove();
+                    
+                } catch (error) {
+                    console.error('Error loading OBJ file:', error);
+                    loadingDiv.remove();
+                    
+                    const errorDiv = document.createElement('div');
+                    errorDiv.className = 'error-message';
+                    errorDiv.innerHTML = `
+                        <strong>Error loading file</strong><br>
+                        Please make sure it's a valid OBJ file
+                    `;
+                    viewerElement.appendChild(errorDiv);
+                    
+                    setTimeout(() => errorDiv.remove(), 3000);
+                }
+            };
+            
+            reader.onerror = function() {
+                loadingDiv.remove();
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'error-message';
+                errorDiv.innerHTML = `
+                    <strong>Error reading file</strong><br>
+                    Please try again
+                `;
+                viewerElement.appendChild(errorDiv);
+                
+                setTimeout(() => errorDiv.remove(), 3000);
+            };
+            
+            reader.readAsText(file);
+        }
+        
+        // File input handler
+        document.getElementById('fileInput').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file && file.name.toLowerCase().endsWith('.obj')) {
+                if (!renderer) {
+                    initViewer();
+                }
+                loadOBJFile(file);
+            } else {
+                alert('Please select a valid OBJ file');
+            }
+        });
+        
+        // Initialize viewer on first load (optional - can wait for file selection)
+        // initViewer();
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'974d3cf1406b7b5d',t:'MTc1NjE0NzQzOC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
